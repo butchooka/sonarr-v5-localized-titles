@@ -39,16 +39,25 @@ To go back, enter `ghcr.io/linuxserver/sonarr:develop` again. The patch does not
 
 ## Convert an existing library
 
-[`scripts/sonarr_titles.py`](scripts/sonarr_titles.py) changes the language of all series and renames the files. It needs Python 3.9 or newer. Every step only shows what it would do until you add `--apply`.
+Download this repository (**Code** > **Download ZIP**), unpack it, and start:
 
-```bash
-export SONARR_URL=http://tower:8989
-python3 scripts/sonarr_titles.py set-language --language de --apply   # Sonarr backup, language, refresh
-python3 scripts/sonarr_titles.py report --language de                 # counts, conflicts, preview as CSV
-python3 scripts/sonarr_titles.py rename --apply                       # only the files from the report
-```
+| System | File |
+|---|---|
+| Windows | double-click `sonarr-titles.bat` |
+| Linux | `sh sonarr-titles.sh` |
+| Unraid | `sh sonarr-titles.sh` in the terminal |
 
-The script asks for the API key. Files with conflicts, names that are too long, or "TBA" are skipped. Try it with one series first: `--series 12`.
+If Python is missing, the file offers to install it: with winget on Windows, with the package manager on Linux. On Unraid nothing is installed, a temporary Python container is used instead.
+
+The first start asks for address, API key, and language, checks the connection, and saves everything in `config.ini`. **This file contains your API key.** Git ignores it, so it is not uploaded by accident.
+
+Then follow the menu:
+
+1. **Set the title language and refresh the series.** Creates a Sonarr backup first.
+2. **Create a report.** Counts, conflicts, and a preview of all new names as CSV files in the folder `reports`. Changes nothing.
+3. **Rename the files from the report.** Only these files, and only after you confirm.
+
+Files with conflicts, names that are too long, or "TBA" are skipped. Try it with one series first (menu item 5). All steps are also available as commands, see `--help`.
 
 ## How the image is built
 
@@ -63,7 +72,7 @@ The [workflow](.github/workflows/build.yml) runs when you start it, or when the 
 
 ## Good to know
 
-- An episode that is new often has only an English title. When the German one follows later, Sonarr shows it after a refresh, but does not rename the file by itself. Run `report` and `rename` from time to time.
+- An episode that is new often has only an English title. When the German one follows later, Sonarr shows it after a refresh, but does not rename the file by itself. Create a report and rename from time to time.
 - Translated titles can affect how Sonarr detects languages and finds specials: [details](docs/SPRACHERKENNUNG.de.md) (German).
 
 ## License

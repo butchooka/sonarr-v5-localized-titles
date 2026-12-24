@@ -1,4 +1,8 @@
+# Address and API key of your Sonarr
+/config.ini
+# Reports with the names of your series
+/reports/
+
 __pycache__/
 /upstream/
 /build/
-/sonarr-titles/

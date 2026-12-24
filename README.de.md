@@ -39,18 +39,25 @@ Zurück zum Original: wieder `ghcr.io/linuxserver/sonarr:develop` eintragen. Der
 
 ## Bestehende Bibliothek umstellen
 
-[`scripts/sonarr_titles.py`](scripts/sonarr_titles.py) stellt die Sprache aller Serien um und benennt die Dateien um. Nötig ist Python 3.9 oder neuer. Jeder Schritt zeigt nur, was er tun würde, bis du `--apply` ergänzt.
+Dieses Repository herunterladen (**Code** > **Download ZIP**), entpacken und starten:
 
-Windows (PowerShell):
+| System | Datei |
+|---|---|
+| Windows | Doppelklick auf `sonarr-titles.bat` |
+| Linux | `sh sonarr-titles.sh` |
+| Unraid | `sh sonarr-titles.sh` im Terminal |
 
-```powershell
-$env:SONARR_URL = "http://tower:8989"
-python scripts\sonarr_titles.py set-language --apply   # Sonarr-Backup, Sprache, Aktualisierung
-python scripts\sonarr_titles.py report                 # Zahlen, Konflikte, Vorschau als CSV
-python scripts\sonarr_titles.py rename --apply         # nur die Dateien aus dem Bericht
-```
+Fehlt Python, bietet die Datei die Installation an: unter Windows mit winget, unter Linux mit der Paketverwaltung. Auf Unraid wird nichts installiert, dort läuft stattdessen ein temporärer Python-Container.
 
-Das Skript fragt nach dem API-Schlüssel. Dateien mit Namenskonflikt, zu langem Namen oder „TBA“ werden übersprungen. Am besten zuerst mit einer Serie testen: `--series 12`.
+Der erste Start fragt Adresse, API-Schlüssel und Sprache ab, prüft die Verbindung und speichert alles in `config.ini`. **Diese Datei enthält deinen API-Schlüssel.** Git ignoriert sie, sie wird also nicht versehentlich hochgeladen.
+
+Danach durch das Menü (auf Englisch):
+
+1. **Set the title language and refresh the series:** Sprache umstellen und Serien aktualisieren. Vorher wird ein Sonarr-Backup erstellt.
+2. **Create a report:** Zahlen, Konflikte und eine Vorschau aller neuen Namen als CSV im Ordner `reports`. Ändert nichts.
+3. **Rename the files from the report:** genau diese Dateien umbenennen, erst nach Bestätigung.
+
+Dateien mit Namenskonflikt, zu langem Namen oder „TBA“ werden übersprungen. Am besten zuerst mit einer Serie testen (Menüpunkt 5). Alle Schritte gibt es auch als Befehle, siehe `--help`.
 
 ## So entsteht das Image
 
@@ -65,7 +72,7 @@ Der [Workflow](.github/workflows/build.yml) läuft, wenn du ihn startest oder de
 
 ## Gut zu wissen
 
-- Neue Folgen haben oft zunächst nur einen englischen Titel. Kommt der deutsche später, zeigt Sonarr ihn nach einer Aktualisierung an, benennt die Datei aber nicht selbst um. Dafür ab und zu `report` und `rename` ausführen.
+- Neue Folgen haben oft zunächst nur einen englischen Titel. Kommt der deutsche später, zeigt Sonarr ihn nach einer Aktualisierung an, benennt die Datei aber nicht selbst um. Dafür ab und zu Menüpunkt 2 und 3 ausführen.
 - Übersetzte Titel können beeinflussen, wie Sonarr Sprachen erkennt und Specials findet: [Details](docs/SPRACHERKENNUNG.de.md).
 - Pflege und Updates: [docs/PFLEGE.de.md](docs/PFLEGE.de.md).
 

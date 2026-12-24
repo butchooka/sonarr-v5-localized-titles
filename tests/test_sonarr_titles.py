@@ -59,6 +59,8 @@ class Fake:
             return {"status": "completed"}
         if path == "series":
             return self.series
+        if path == "system/status":
+            return {"version": "5.0.0.1"}
         if path == "settings/naming":
             return {"renameEpisodes": True}
         ids = self.tvdb[int(query["seriesId"][0]) * 10]
@@ -99,6 +101,10 @@ class ScriptTest(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.out = Path(folder.name)
+        self.config = self.out / "config.ini"
+        patcher = mock.patch.object(script, "CONFIG", self.config)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def run_script(self, *args):
         url = f"http://127.0.0.1:{self.server.server_port}"
@@ -147,6 +153,34 @@ class ScriptTest(unittest.TestCase):
         self.run_script("set-language", "--apply")
         self.run_script("restore-language", "--apply")
         self.assertEqual([s["language"]["id"] for s in self.fake.series], [1, 4])
+
+    def run_menu(self, *answers):
+        url = f"http://127.0.0.1:{self.server.server_port}"
+        output = io.StringIO()
+        with mock.patch.object(sys, "argv", ["x", "--skyhook-url", url + "/sky", "--out", str(self.out)]), \
+                mock.patch.dict(os.environ, {"no_proxy": "*"}), \
+                mock.patch("builtins.input", side_effect=answers), \
+                contextlib.redirect_stdout(output), contextlib.redirect_stderr(io.StringIO()):
+            for name in ("SONARR_URL", "SONARR_API_KEY"):
+                os.environ.pop(name, None)
+            script.main()
+        return output.getvalue()
+
+    def test_menu_with_setup(self):
+        address = f"127.0.0.1:{self.server.server_port}"
+        # wrong address first, then setup, set language, report, rename, exit
+        output = self.run_menu("127.0.0.1:1", "secret", "", address, "", "", "1", "yes", "2", "3", "yes", "0")
+        self.assertIn("No connection", output)
+        self.assertNotIn("secret", output)
+        self.assertEqual(script.load_config(), {"url": f"http://{address}", "api_key": "secret", "language": "de"})
+        if os.name == "posix":
+            self.assertEqual(self.config.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.fake.files[101], "Eins S01E01.mkv")
+
+    def test_menu_changes_nothing_without_confirmation(self):
+        script.save_config({"url": f"http://127.0.0.1:{self.server.server_port}", "api_key": "k", "language": "de"})
+        self.run_menu("5", "sho", "1", "", "4", "0")
+        self.assertEqual(self.fake.calls, [])
 
     def test_classify(self):
         self.assertEqual(script.classify("Eins", "Eins"), "localized")

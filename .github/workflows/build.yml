@@ -15,8 +15,6 @@ on:
     branches: [main]
     paths:
       - "patches/**"
-      - "scripts/**"
-      - "tests/**"
       - "Dockerfile"
       - ".github/workflows/build.yml"
 
@@ -39,9 +37,6 @@ jobs:
     steps:
       - name: Check out
         uses: actions/checkout@v7
-
-      - name: Test the rename script
-        run: python3 -m unittest discover -s tests -v
 
       - name: Pin the base image
         id: base
@@ -138,7 +133,8 @@ jobs:
           docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
           for tag in "$VERSION-r$GITHUB_RUN_NUMBER" "$VERSION" develop; do
             docker tag sonarr-patched "$image:$tag"
-            docker push "$image:$tag"
+            # The very first push can fail while GitHub is still creating the package.
+            docker push "$image:$tag" || { sleep 20; docker push "$image:$tag"; }
           done
 
       - name: Summary

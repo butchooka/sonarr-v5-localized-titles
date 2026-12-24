@@ -35,6 +35,6 @@ git add -A && git diff --cached > ../patches/0001-episode-title-fallback.patch
 1. appdata sichern.
 2. Image wieder auf `ghcr.io/linuxserver/sonarr:develop` stellen. Die Version muss mindestens so neu sein wie die bisherige.
 3. Neue Einstellung in Sonarr setzen, falls es eine gibt, und alle Serien aktualisieren.
-4. `python scripts/sonarr_titles.py report` ausführen. „Episodes without title (TBA)“ darf nicht gestiegen sein.
+4. Bericht erstellen (Menüpunkt 2). „Episodes without title (TBA)“ darf nicht gestiegen sein.
 
 Eine Datenmigration ist nicht nötig: Der Patch speichert Titel und Sprache in den normalen Feldern von Sonarr.

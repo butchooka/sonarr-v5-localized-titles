@@ -27,7 +27,7 @@ docker run -d --name sonarr-test \
 
 ## 3. Sofort danach: Testinstanz ruhigstellen
 
-Die Kopie kennt Indexer, Download-Clients und Benachrichtigungen des Originals. In der Testinstanz (`http://tower:8990`) deaktivieren:
+Die Kopie kennt Indexer, Download-Clients und Benachrichtigungen des Originals. In der Testinstanz (`http://unraid:8990`) deaktivieren:
 
 - Settings > Download Clients: alle, dazu „Completed Download Handling“
 - Settings > Indexers: RSS, automatische und interaktive Suche
@@ -41,19 +41,19 @@ Die Kopie kennt Indexer, Download-Clients und Benachrichtigungen des Originals. 
 | Serie mit vollständigen deutschen Titeln auf Deutsch stellen, aktualisieren | deutsche Titel |
 | Serie mit fehlenden deutschen Titeln (oft Specials) | Lücken auf Englisch, kein „TBA“ |
 | Serie auf Englisch | unverändert |
-| `sonarr_titles.py set-language --apply --series <ID>` mit Port 8990 | nur diese Serie geändert |
-| `sonarr_titles.py report --series <ID>` | Zahlen und Vorschau plausibel |
+| `sonarr-titles` starten, Adresse mit Port **8990** eintragen, eine Serie auswählen (5), Sprache umstellen (1) | nur diese Serie geändert |
+| Bericht erstellen (2) | Zahlen und Vorschau plausibel |
 | System > Logs | keine neuen Fehler |
 
-`rename` schlägt in der Testinstanz fehl, weil die Medien nur lesend eingebunden sind. Das ist gewollt.
+Das Umbenennen (3) schlägt in der Testinstanz fehl, weil die Medien nur lesend eingebunden sind. Das ist gewollt.
 
 ## 5. Umstellung
 
 1. Testcontainer löschen: `docker rm -f sonarr-test`
 2. Beim echten Container nur das Feld **Repository** ändern.
-3. `set-language --apply`, dann `report`, Bericht prüfen, dann `rename --apply`. Mit einer Serie beginnen.
+3. In `sonarr-titles` die Adresse wieder auf Port **8989** ändern (6). Dann 1, 2, Bericht prüfen, 3. Mit einer Serie beginnen.
 4. `appdata/sonarr-test` erst löschen, wenn alles läuft. Das Backup behalten.
 
 ## Zurück
 
-Container stoppen, appdata aus dem Backup zurückkopieren, altes Image eintragen, starten. Bereits umbenannte Dateien behalten ihren Namen. Sollen sie zurück: mit laufendem Sonarr `restore-language --apply`, dann `report --language en` und `rename --apply`.
+Container stoppen, appdata aus dem Backup zurückkopieren, altes Image eintragen, starten. Bereits umbenannte Dateien behalten ihren Namen. Sollen sie zurück: **vor** dem Zurückkopieren Menüpunkt 4 ausführen, dann 2 und 3.
