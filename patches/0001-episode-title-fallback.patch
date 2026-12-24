@@ -1,0 +1,232 @@
+diff --git a/src/NzbDrone.Core.Test/MetadataSource/SkyHook/SkyHookProxyTitleFallbackFixture.cs b/src/NzbDrone.Core.Test/MetadataSource/SkyHook/SkyHookProxyTitleFallbackFixture.cs
+new file mode 100644
+index 000000000..9ec07fedf
+--- /dev/null
++++ b/src/NzbDrone.Core.Test/MetadataSource/SkyHook/SkyHookProxyTitleFallbackFixture.cs
+@@ -0,0 +1,146 @@
++using System.Linq;
++using System.Net;
++using FluentAssertions;
++using Moq;
++using NUnit.Framework;
++using NzbDrone.Common.Cloud;
++using NzbDrone.Common.Http;
++using NzbDrone.Core.Languages;
++using NzbDrone.Core.MetadataSource.SkyHook;
++using NzbDrone.Core.MetadataSource.SkyHook.Resource;
++using NzbDrone.Core.Test.Framework;
++using NzbDrone.Core.Tv;
++using NzbDrone.Test.Common;
++
++namespace NzbDrone.Core.Test.MetadataSource.SkyHook
++{
++    [TestFixture]
++    public class SkyHookProxyTitleFallbackFixture : CoreTest<SkyHookProxy>
++    {
++        private const int TvdbId = 81189;
++
++        [SetUp]
++        public void Setup()
++        {
++            Mocker.SetConstant<ISonarrCloudRequestBuilder>(new SonarrCloudRequestBuilder());
++        }
++
++        private void GivenEpisodes(string language, string episodes)
++        {
++            GivenResponse(language, $"{{\"tvdbId\":{TvdbId},\"title\":\"Series {language}\",\"status\":\"Ended\",\"episodes\":[{episodes}]}}", HttpStatusCode.OK);
++        }
++
++        private void GivenResponse(string language, string content, HttpStatusCode statusCode)
++        {
++            Mocker.GetMock<IHttpClient>()
++                  .Setup(s => s.Get<ShowResource>(It.Is<HttpRequest>(r => r.Url.FullUri.Contains($"/shows/{language}/"))))
++                  .Returns<HttpRequest>(r => new HttpResponse<ShowResource>(new HttpResponse(r, new HttpHeader(), content, statusCode)));
++        }
++
++        private static string Episode(int tvdbId, int episodeNumber, string titleJson)
++        {
++            return $"{{\"tvdbId\":{tvdbId},\"seasonNumber\":1,\"episodeNumber\":{episodeNumber},\"overview\":\"Overview {tvdbId}\"{titleJson}}}";
++        }
++
++        private void VerifyRequests(string language, Times times)
++        {
++            Mocker.GetMock<IHttpClient>()
++                  .Verify(s => s.Get<ShowResource>(It.Is<HttpRequest>(r => r.Url.FullUri.EndsWith($"/shows/{language}/{TvdbId}/{SeasonType.Official}"))), times);
++        }
++
++        [TestCase("")]
++        [TestCase(",\"title\":null")]
++        [TestCase(",\"title\":\"\"")]
++        [TestCase(",\"title\":\"  \"")]
++        [TestCase(",\"title\":\"TBA\"")]
++        [TestCase(",\"title\":\"tba\"")]
++        public void should_use_english_title_when_title_is_missing(string titleJson)
++        {
++            GivenEpisodes("deu", Episode(1, 1, ",\"title\":\"Der Einstieg\"") + "," + Episode(2, 2, titleJson));
++            GivenEpisodes("eng", Episode(1, 1, ",\"title\":\"Pilot\"") + "," + Episode(2, 2, ",\"title\":\"Second\""));
++
++            var result = Subject.GetSeriesInfo(TvdbId, Language.German, SeasonType.Official);
++
++            result.Item1.Title.Should().Be("Series deu");
++            result.Item2.Select(e => e.Title).Should().Equal("Der Einstieg", "Second");
++            VerifyRequests("eng", Times.Once());
++        }
++
++        [Test]
++        public void should_match_english_title_by_tvdb_id()
++        {
++            GivenEpisodes("deu", Episode(1, 1, string.Empty));
++            GivenEpisodes("eng", Episode(2, 1, ",\"title\":\"Other\"") + "," + Episode(1, 2, ",\"title\":\"Correct\""));
++
++            var result = Subject.GetSeriesInfo(TvdbId, Language.German, SeasonType.Official);
++
++            result.Item2.Single().Title.Should().Be("Correct");
++            result.Item2.Single().EpisodeNumber.Should().Be(1);
++        }
++
++        [Test]
++        public void should_only_change_the_title()
++        {
++            GivenEpisodes("deu", Episode(1, 1, string.Empty));
++            GivenEpisodes("eng", "{\"tvdbId\":1,\"seasonNumber\":1,\"episodeNumber\":1,\"title\":\"Pilot\",\"overview\":\"English\"}");
++
++            var result = Subject.GetSeriesInfo(TvdbId, Language.German, SeasonType.Official);
++
++            result.Item2.Single().Title.Should().Be("Pilot");
++            result.Item2.Single().Overview.Should().Be("Overview 1");
++        }
++
++        [Test]
++        public void should_not_request_english_when_all_titles_are_available()
++        {
++            GivenEpisodes("deu", Episode(1, 1, ",\"title\":\"Der Einstieg\""));
++
++            Subject.GetSeriesInfo(TvdbId, Language.German, SeasonType.Official);
++
++            VerifyRequests("deu", Times.Once());
++            VerifyRequests("eng", Times.Never());
++        }
++
++        [Test]
++        public void should_not_send_second_request_when_language_is_english()
++        {
++            GivenEpisodes("eng", Episode(1, 1, string.Empty));
++
++            var result = Subject.GetSeriesInfo(TvdbId, Language.English, SeasonType.Official);
++
++            result.Item2.Single().Title.Should().BeNull();
++            VerifyRequests("eng", Times.Once());
++        }
++
++        [Test]
++        public void should_keep_missing_title_when_english_title_is_missing_too()
++        {
++            GivenEpisodes("deu", Episode(1, 1, string.Empty));
++            GivenEpisodes("eng", Episode(1, 1, ",\"title\":\"TBA\""));
++
++            Subject.GetSeriesInfo(TvdbId, Language.German, SeasonType.Official)
++                   .Item2.Single().Title.Should().BeNull();
++        }
++
++        [Test]
++        public void should_keep_series_when_english_metadata_is_not_found()
++        {
++            GivenEpisodes("deu", Episode(1, 1, ",\"title\":\"Der Einstieg\"") + "," + Episode(2, 2, string.Empty));
++            GivenResponse("eng", "{}", HttpStatusCode.NotFound);
++
++            var result = Subject.GetSeriesInfo(TvdbId, Language.German, SeasonType.Official);
++
++            result.Item2.Select(e => e.Title).Should().Equal("Der Einstieg", null);
++            ExceptionVerification.ExpectedWarns(1);
++        }
++
++        [Test]
++        public void should_fail_when_english_request_fails()
++        {
++            GivenEpisodes("deu", Episode(1, 1, string.Empty));
++            GivenResponse("eng", "{}", HttpStatusCode.ServiceUnavailable);
++
++            Assert.Throws<HttpException>(() => Subject.GetSeriesInfo(TvdbId, Language.German, SeasonType.Official));
++        }
++    }
++}
+diff --git a/src/NzbDrone.Core/MetadataSource/SkyHook/SkyHookProxy.cs b/src/NzbDrone.Core/MetadataSource/SkyHook/SkyHookProxy.cs
+index 5e704ca8a..03646259e 100644
+--- a/src/NzbDrone.Core/MetadataSource/SkyHook/SkyHookProxy.cs
++++ b/src/NzbDrone.Core/MetadataSource/SkyHook/SkyHookProxy.cs
+@@ -65,12 +65,75 @@ public class SkyHookProxy : IProvideSeriesInfo, ISearchForNewSeries
+                 }
+             }
+ 
++            FillMissingEpisodeTitles(httpResponse.Resource.Episodes, tvdbSeriesId, isoLanguage, seasonType);
++
+             var episodes = httpResponse.Resource.Episodes.Select(MapEpisode);
+             var series = MapSeries(httpResponse.Resource);
+ 
+             return new Tuple<Series, List<Episode>>(series, episodes.ToList());
+         }
+ 
++        private void FillMissingEpisodeTitles(List<EpisodeResource> episodes, int tvdbSeriesId, IsoLanguage isoLanguage, string seasonType)
++        {
++            if (isoLanguage.Language == Language.English)
++            {
++                return;
++            }
++
++            var episodesWithoutTitle = episodes.Where(e => IsMissingTitle(e.Title)).ToList();
++
++            if (episodesWithoutTitle.Empty())
++            {
++                return;
++            }
++
++            var httpRequest = _requestBuilder.Create()
++                                             .SetSegment("route", "shows")
++                                             .Resource($"{IsoLanguages.Get(Language.English).ThreeLetterCode}/{tvdbSeriesId}/{seasonType}")
++                                             .Build();
++
++            httpRequest.AllowAutoRedirect = true;
++            httpRequest.SuppressHttpError = true;
++
++            var httpResponse = _httpClient.Get<ShowResource>(httpRequest);
++
++            if (httpResponse.HasHttpError)
++            {
++                // The series exists in the requested language, so it must not be treated as deleted when only English is missing.
++                if (httpResponse.StatusCode == HttpStatusCode.NotFound)
++                {
++                    _logger.Warn("No English metadata available for series {0}, unable to fill missing episode titles", tvdbSeriesId);
++                    return;
++                }
++
++                // Abort instead of continuing, otherwise titles that were filled previously would be replaced with TBA.
++                throw new HttpException(httpRequest, httpResponse);
++            }
++
++            var englishTitles = httpResponse.Resource.Episodes
++                                            .Where(e => !IsMissingTitle(e.Title))
++                                            .DistinctBy(e => e.TvdbId)
++                                            .ToDictionary(e => e.TvdbId, e => e.Title);
++
++            var filledCount = 0;
++
++            foreach (var episode in episodesWithoutTitle)
++            {
++                if (englishTitles.TryGetValue(episode.TvdbId, out var englishTitle))
++                {
++                    episode.Title = englishTitle;
++                    filledCount++;
++                }
++            }
++
++            _logger.Debug("Used English titles for {0} of {1} episodes without a title in {2} for series {3}", filledCount, episodesWithoutTitle.Count, isoLanguage.Language, tvdbSeriesId);
++        }
++
++        private static bool IsMissingTitle(string title)
++        {
++            return title.IsNullOrWhiteSpace() || title.Trim().Equals("TBA", StringComparison.OrdinalIgnoreCase);
++        }
++
+         public List<Series> SearchForNewSeriesByImdbId(string imdbId, Language language)
+         {
+             imdbId = Parser.Parser.NormalizeImdbId(imdbId);

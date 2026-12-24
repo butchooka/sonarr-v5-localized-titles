@@ -1,0 +1,155 @@
+name: Build image
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_image:
+        description: "linuxserver image to patch"
+        default: "ghcr.io/linuxserver/sonarr:develop"
+        required: true
+      publish:
+        description: "Publish the image after the tests"
+        type: boolean
+        default: true
+  push:
+    branches: [main]
+    paths:
+      - "patches/**"
+      - "scripts/**"
+      - "tests/**"
+      - "Dockerfile"
+      - ".github/workflows/build.yml"
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: build
+  cancel-in-progress: false
+
+env:
+  BASE: ${{ inputs.base_image || 'ghcr.io/linuxserver/sonarr:develop' }}
+  FRAMEWORK: net10.0
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Test the rename script
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Pin the base image
+        id: base
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull --platform linux/amd64 "$BASE"
+          digest=$(docker image inspect "$BASE" --format '{{index .RepoDigests 0}}')
+          label=$(docker image inspect "$BASE" --format '{{index .Config.Labels "build_version"}}')
+          version=$(grep -oE '5\.[0-9]+\.[0-9]+\.[0-9]+' <<< "$label" | head -n1 || true)
+          if [ -z "$version" ]; then
+            echo "::error::No Sonarr v5 version found in the label build_version: $label"
+            exit 1
+          fi
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Get the matching Sonarr source
+        env:
+          VERSION: ${{ steps.base.outputs.version }}
+        run: git clone --depth 1 --branch "v$VERSION" https://github.com/Sonarr/Sonarr.git upstream
+
+      - name: Apply the patches
+        working-directory: upstream
+        shell: bash
+        run: |
+          set -euo pipefail
+          for patch in ../patches/*.patch; do
+            echo "Applying $patch"
+            git apply --index "$patch"
+          done
+          git diff --cached --stat
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: upstream/global.json
+
+      # Same steps as .github/actions/build in the Sonarr repository.
+      - name: Set the version
+        working-directory: upstream
+        env:
+          VERSION: ${{ steps.base.outputs.version }}
+        run: |
+          sed -i -e "s/<AssemblyVersion>[0-9.*]\+<\/AssemblyVersion>/<AssemblyVersion>$VERSION<\/AssemblyVersion>/g" src/Directory.Build.props
+          sed -i -e "s/<AssemblyConfiguration>[\$()A-Za-z-]\+<\/AssemblyConfiguration>/<AssemblyConfiguration>develop<\/AssemblyConfiguration>/g" src/Directory.Build.props
+          grep -q "<AssemblyVersion>$VERSION<" src/Directory.Build.props
+
+      - name: Build and run the Sonarr core tests
+        working-directory: upstream
+        run: |
+          dotnet msbuild -restore src/Sonarr.sln -p:SelfContained=true -p:Configuration=Release -p:Platform=Posix -p:RuntimeIdentifiers=linux-x64 -p:EnableWindowsTargeting=true -t:PublishAllRids
+          tests="_tests/$FRAMEWORK/linux-x64/publish"
+          chmod +x "$tests/Sonarr.Test.Dummy" "$tests/ffprobe"
+          dotnet test "$tests/Sonarr.Core.Test.dll" --filter "FullyQualifiedName~SkyHookProxyTitleFallbackFixture" --logger "console;verbosity=normal" | tee fallback.log
+          grep -qE "Passed: +[1-9]" fallback.log
+          dotnet test "$tests/Sonarr.Core.Test.dll" --filter "TestCategory!=ManualTest&TestCategory!=WINDOWS&TestCategory!=IntegrationTest&TestCategory!=AutomationTest"
+
+      - name: Build for the Alpine image
+        working-directory: upstream
+        run: |
+          rm -rf _output _tests _temp
+          dotnet msbuild -restore src/Sonarr.sln -p:SelfContained=true -p:Configuration=Release -p:Platform=Posix -p:RuntimeIdentifiers=linux-musl-x64 -p:EnableWindowsTargeting=true -t:PublishAllRids
+          mkdir -p ../build
+          cp "_output/$FRAMEWORK/linux-musl-x64/publish/Sonarr.Core.dll" ../build/
+
+      - name: Build the image
+        env:
+          BASE_DIGEST: ${{ steps.base.outputs.digest }}
+          VERSION: ${{ steps.base.outputs.version }}
+        run: |
+          docker build --platform linux/amd64 \
+            --build-arg BASE_IMAGE="$BASE_DIGEST" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.description=linuxserver.io Sonarr v5 with English fallback for missing episode titles" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=$VERSION-r$GITHUB_RUN_NUMBER" \
+            --label "org.opencontainers.image.base.name=$BASE_DIGEST" \
+            -t sonarr-patched .
+
+      - name: Test the image
+        run: python3 scripts/smoke_test.py sonarr-patched
+
+      - name: Publish
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.publish }}
+        env:
+          TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.base.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/sonarr"
+          docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "$TOKEN"
+          for tag in "$VERSION-r$GITHUB_RUN_NUMBER" "$VERSION" develop; do
+            docker tag sonarr-patched "$image:$tag"
+            docker push "$image:$tag"
+          done
+
+      - name: Summary
+        env:
+          BASE_DIGEST: ${{ steps.base.outputs.digest }}
+          VERSION: ${{ steps.base.outputs.version }}
+        run: |
+          {
+            echo "Sonarr: $VERSION"
+            echo
+            echo "Base image: \`$BASE_DIGEST\`"
+            echo
+            echo "Fixed tag: \`$VERSION-r$GITHUB_RUN_NUMBER\`"
+          } >> "$GITHUB_STEP_SUMMARY"
