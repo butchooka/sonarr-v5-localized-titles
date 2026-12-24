@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-24.04, windows-latest]
         python: ["3.9", "3.x"]
     runs-on: ${{ matrix.os }}
     steps:
@@ -42,6 +42,16 @@ jobs:
           call sonarr-titles.bat report
           if not errorlevel 1 exit /b 1
           exit /b 0
+      - name: Install Python with winget and start
+        shell: pwsh
+        run: |
+          $winget = Split-Path (Get-Command winget).Source
+          Get-ChildItem C:\Windows\py*.exe | Rename-Item -NewName { $_.Name + ".off" }
+          $env:PATH = "C:\Windows\System32;C:\Windows;$winget"
+          $env:SONARR_TITLES_YES = "1"
+          cmd /c "sonarr-titles.bat --help" | Tee-Object -Variable out
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if (-not ($out -match "was not found")) { throw "Python was still there, the installation was not tested" }
 
   linux:
     strategy:
